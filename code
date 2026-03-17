@@ -1,0 +1,153 @@
+import System.IO
+import System.IO.Error (catchIOError)
+import System.Directory (doesFileExist)
+import Control.Exception (evaluate)
+import Data.List
+import Data.Char (toLower)
+import Text.Read (readMaybe)
+
+data Book = Book Int String String deriving (Show, Read)
+
+getInt :: String -> IO Int
+getInt prompt = do
+    putStrLn prompt
+    input <- getLine
+    case readMaybe input of
+        Just n  -> return n
+        Nothing -> do
+            putStrLn "Invalid number! Try again."
+            getInt prompt
+
+loadBooks :: IO [Book]
+loadBooks = do
+    exists <- doesFileExist "library.txt"
+    if not exists
+        then return []
+        else catchIOError
+            (withFile "library.txt" ReadMode $ \handle -> do
+                content <- hGetContents handle
+                evaluate (length content)
+                return (map read (lines content)))
+            (\_ -> return [])
+
+saveBooks :: [Book] -> IO ()
+saveBooks books = writeFile "library.txt" (unlines (map show books))
+
+addBook :: IO ()
+addBook = do
+    books <- loadBooks
+    bid <- getInt "Enter Book ID:"
+    putStrLn "Enter Book Title:"
+    titleInput <- getLine
+
+    if any (\(Book i _ _) -> i == bid) books
+        then putStrLn "Book ID already exists!"
+        else do
+            let newBook = Book bid titleInput "Available"
+            saveBooks (books ++ [newBook])
+            putStrLn "Book added successfully!"
+
+showBooks :: IO ()
+showBooks = do
+    books <- loadBooks
+    if null books
+        then putStrLn "No books available."
+        else do
+            putStrLn "\nBooks in Library:"
+            mapM_ print books
+
+searchBook :: IO ()
+searchBook = do
+    books <- loadBooks
+    putStrLn "Enter book title to search:"
+    t <- getLine
+    let query = map toLower t
+    let result = filter (\(Book _ title _) ->
+                    isInfixOf query (map toLower title)) books
+    if null result
+        then putStrLn "Book not found."
+        else mapM_ print result
+
+borrowBook :: IO ()
+borrowBook = do
+    books <- loadBooks
+    bid <- getInt "Enter Book ID to borrow:"
+
+    if not (any (\(Book i _ _) -> i == bid) books)
+        then putStrLn "Book not found!"
+        else
+            case find (\(Book i _ _) -> i == bid) books of
+                Just (Book _ _ "Borrowed") ->
+                    putStrLn "Book is already borrowed!"
+                Just _ -> do
+                    let updated = map (\(Book i t s) ->
+                                    if i == bid then Book i t "Borrowed"
+                                    else Book i t s) books
+                    saveBooks updated
+                    putStrLn "Book borrowed successfully!"
+                Nothing -> putStrLn "Book not found!"
+
+returnBook :: IO ()
+returnBook = do
+    books <- loadBooks
+    bid <- getInt "Enter Book ID to return:"
+
+    if not (any (\(Book i _ _) -> i == bid) books)
+        then putStrLn "Book not found!"
+        else do
+            let updated = map (\(Book i t s) ->
+                            if i == bid then Book i t "Available"
+                            else Book i t s) books
+            saveBooks updated
+            putStrLn "Book returned successfully!"
+
+showAvailable :: IO ()
+showAvailable = do
+    books <- loadBooks
+    let available = filter (\(Book _ _ s) -> s == "Available") books
+    if null available
+        then putStrLn "No available books."
+        else do
+            putStrLn "\nAvailable Books:"
+            mapM_ print available
+
+deleteBook :: IO ()
+deleteBook = do
+    books <- loadBooks
+    bid <- getInt "Enter Book ID to delete:"
+
+    if not (any (\(Book i _ _) -> i == bid) books)
+        then putStrLn "Book not found!"
+        else do
+            let updated = filter (\(Book i _ _) -> i /= bid) books
+            saveBooks updated
+            putStrLn "Book deleted successfully!"
+
+menu :: IO ()
+menu = do
+    putStrLn "\n===== Library Management System ====="
+    putStrLn "1. Add Book"
+    putStrLn "2. Show Books"
+    putStrLn "3. Search Book"
+    putStrLn "4. Borrow Book"
+    putStrLn "5. Return Book"
+    putStrLn "6. Show Available Books"
+    putStrLn "7. Delete Book"
+    putStrLn "8. Exit"
+    putStrLn "Enter your choice:"
+
+    choice <- getLine
+
+    case choice of
+        "1" -> addBook >> menu
+        "2" -> showBooks >> menu
+        "3" -> searchBook >> menu
+        "4" -> borrowBook >> menu
+        "5" -> returnBook >> menu
+        "6" -> showAvailable >> menu
+        "7" -> deleteBook >> menu
+        "8" -> putStrLn "Exiting..."
+        _   -> putStrLn "Invalid choice!" >> menu
+
+main :: IO ()
+main = menu
